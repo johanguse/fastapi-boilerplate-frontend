@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
-import { type JSX, useState } from 'react'
+import { type JSX } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buttonVariants } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { activeNavHref } from './active-nav-href'
 
 type SidebarNavProps = React.HTMLAttributes<HTMLElement> & {
   items: {
@@ -23,19 +24,28 @@ type SidebarNavProps = React.HTMLAttributes<HTMLElement> & {
 export function SidebarNav({ className, items, ...props }: SidebarNavProps) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const [val, setVal] = useState(pathname ?? '/settings')
   const { t } = useTranslation()
-  const handleSelect = (e: string) => {
-    setVal(e)
-    navigate({ to: e })
+
+  const activeHref =
+    activeNavHref(
+      pathname,
+      items.map((item) => item.href)
+    ) ??
+    items[0]?.href ??
+    '/settings'
+
+  const handleSelect = (href: string) => {
+    navigate({ to: href })
   }
 
   return (
     <>
       <div className='p-1 md:hidden'>
-        <Select value={val} onValueChange={handleSelect}>
+        <Select value={activeHref} onValueChange={handleSelect}>
           <SelectTrigger className='h-12 sm:w-48'>
-            <SelectValue placeholder={t('settings.sidebarTheme', 'Theme')} />
+            <SelectValue
+              placeholder={t('settings.sidebarSection', 'Section')}
+            />
           </SelectTrigger>
           <SelectContent>
             {items.map((item) => (
@@ -61,22 +71,26 @@ export function SidebarNav({ className, items, ...props }: SidebarNavProps) {
           )}
           {...props}
         >
-          {items.map((item) => (
-            <Link
-              key={item.href}
-              to={item.href}
-              className={cn(
-                buttonVariants({ variant: 'ghost' }),
-                pathname === item.href
-                  ? 'bg-muted hover:bg-accent'
-                  : 'hover:bg-accent hover:underline',
-                'justify-start'
-              )}
-            >
-              <span className='me-2'>{item.icon}</span>
-              {item.title}
-            </Link>
-          ))}
+          {items.map((item) => {
+            const isActive = activeHref === item.href
+            return (
+              <Link
+                key={item.href}
+                to={item.href}
+                aria-current={isActive ? 'page' : undefined}
+                className={cn(
+                  buttonVariants({ variant: 'ghost' }),
+                  isActive
+                    ? 'bg-muted hover:bg-accent'
+                    : 'hover:bg-accent hover:underline',
+                  'justify-start'
+                )}
+              >
+                <span className='me-2'>{item.icon}</span>
+                {item.title}
+              </Link>
+            )
+          })}
         </nav>
       </ScrollArea>
     </>

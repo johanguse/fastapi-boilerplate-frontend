@@ -41,7 +41,7 @@ apiClient.interceptors.response.use(
       // Emit logout event for Better Auth compatibility
       window.dispatchEvent(new CustomEvent('auth:logout'))
     }
-    return Promise.reject(new Error(error.message || 'Request failed'))
+    return Promise.reject(error)
   }
 )
 
@@ -313,12 +313,78 @@ export const authApi = {
     return response.data
   },
 
-  async forgotPassword(email: string): Promise<void> {
-    await apiClient.post('/auth/forgot-password', { email })
+  async forgotPassword(email: string, turnstileToken?: string): Promise<void> {
+    await apiClient.post(
+      '/auth/forgot-password',
+      { email },
+      turnstileToken
+        ? { headers: { 'x-captcha-response': turnstileToken } }
+        : undefined
+    )
   },
 
-  async resetPassword(token: string, password: string): Promise<void> {
-    await apiClient.post('/auth/reset-password', { token, password })
+  async resetPassword(
+    token: string,
+    password: string,
+    turnstileToken?: string,
+    email?: string
+  ): Promise<void> {
+    await apiClient.post(
+      '/auth/reset-password',
+      {
+        token,
+        new_password: password,
+        password,
+        ...(email ? { email } : {}),
+      },
+      turnstileToken
+        ? { headers: { 'x-captcha-response': turnstileToken } }
+        : undefined
+    )
+  },
+
+  async changePassword(
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message?: string }> {
+    const response: AxiosResponse<{ success: boolean; message?: string }> =
+      await apiClient.post('/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      })
+    return response.data
+  },
+
+  async requestVerifyToken(email: string): Promise<void> {
+    await apiClient.post('/auth/request-verify-token', { email })
+  },
+
+  async getOAuthProviders(): Promise<
+    Array<{ id: string; name: string; enabled: boolean }>
+  > {
+    const response: AxiosResponse<{
+      providers: Array<{ id: string; name: string; enabled: boolean }>
+    }> = await apiClient.get('/auth/oauth/providers')
+    return response.data.providers ?? []
+  },
+
+  async getConnectedOAuthAccounts(): Promise<{
+    connected: Array<{ provider: string; connected: boolean }>
+    has_password: boolean
+  }> {
+    const response: AxiosResponse<{
+      connected: Array<{ provider: string; connected: boolean }>
+      has_password: boolean
+    }> = await apiClient.get('/auth/oauth/connected')
+    return response.data
+  },
+
+  async unlinkOAuthAccount(
+    provider: string
+  ): Promise<{ success: boolean; message: string }> {
+    const response: AxiosResponse<{ success: boolean; message: string }> =
+      await apiClient.post(`/auth/oauth/${provider}/unlink`)
+    return response.data
   },
 
   async updateProfile(data: Partial<User>): Promise<User> {

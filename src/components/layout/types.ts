@@ -16,6 +16,12 @@ type BaseNavItem = {
   title: string
   badge?: string
   icon?: React.ElementType
+  disabled?: boolean
+  search?: Record<string, string>
+  exact?: boolean
+  matchPrefix?: boolean
+  matchPaths?: readonly string[]
+  exclude?: readonly string[]
 }
 
 type NavLink = BaseNavItem & {
@@ -33,6 +39,7 @@ type NavItem = NavCollapsible | NavLink
 type NavGroup = {
   title: string
   items: NavItem[]
+  dense?: boolean
 }
 
 type SecondaryNavItem = {

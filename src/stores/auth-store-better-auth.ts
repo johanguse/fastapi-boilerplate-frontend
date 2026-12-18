@@ -66,9 +66,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       const baseCode = (err?.code || '').toLowerCase()
       const baseMsg = err?.message?.trim()
       type DetailShape =
-        | { error?: string; message?: string }
-        | string
-        | undefined
+        { error?: string; message?: string } | string | undefined
       let detail: DetailShape = err?.detail as DetailShape
 
       // If detail is a string that looks like an object but uses single quotes, normalize and parse

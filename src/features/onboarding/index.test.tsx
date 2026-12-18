@@ -38,7 +38,7 @@ vi.mock('react-i18next', () => ({
 }))
 
 // Mock fetch
-global.fetch = vi.fn()
+globalThis.fetch = vi.fn()
 
 // Mock child components
 vi.mock('./components/onboarding-profile', () => ({

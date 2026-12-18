@@ -1,4 +1,4 @@
-import { useLocation } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import {
   Activity,
   BarChart3,
@@ -86,11 +86,17 @@ export function Dashboard() {
           </p>
         </div>
         <div className='flex items-center space-x-2'>
-          <Button variant='outline' className='gap-2'>
-            <Brain className='h-4 w-4' />
-            AI Features
+          <Button asChild variant='outline' className='gap-2'>
+            <Link to='/ai-documents'>
+              <Brain className='h-4 w-4' />
+              {t('dashboard.aiFeatures.title', 'AI Features')}
+            </Link>
           </Button>
-          <Button>{t('dashboard.metrics.download', 'Download')}</Button>
+          <Button asChild>
+            <Link to='/settings/billing'>
+              {t('navigation.billing', 'Billing')}
+            </Link>
+          </Button>
         </div>
       </div>
       <Tabs
@@ -121,7 +127,9 @@ export function Dashboard() {
                 <DollarSign className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>$45,231.89</div>
+                <div className='font-bold text-2xl tabular-nums'>
+                  $45,231.89
+                </div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.fromLastMonth', 'from last month')}
                 </p>
@@ -135,7 +143,7 @@ export function Dashboard() {
                 <Users className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>+2,350</div>
+                <div className='font-bold text-2xl tabular-nums'>+2,350</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.newToday', 'new today')}
                 </p>
@@ -149,7 +157,7 @@ export function Dashboard() {
                 <TrendingUp className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>+12,234</div>
+                <div className='font-bold text-2xl tabular-nums'>+12,234</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.newThisHour', 'new this hour')}
                 </p>
@@ -163,7 +171,7 @@ export function Dashboard() {
                 <Activity className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>+573</div>
+                <div className='font-bold text-2xl tabular-nums'>+573</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.sinceLastHour', 'since last hour')}
                 </p>
@@ -181,7 +189,7 @@ export function Dashboard() {
                 <Brain className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>1,247</div>
+                <div className='font-bold text-2xl tabular-nums'>1,247</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.thisMonth', 'this month')}
                 </p>
@@ -198,7 +206,7 @@ export function Dashboard() {
                 <FileText className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>89</div>
+                <div className='font-bold text-2xl tabular-nums'>89</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.today', 'today')}
                 </p>
@@ -212,7 +220,7 @@ export function Dashboard() {
                 <MessageSquare className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>156</div>
+                <div className='font-bold text-2xl tabular-nums'>156</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.thisWeek', 'this week')}
                 </p>
@@ -226,7 +234,7 @@ export function Dashboard() {
                 <BarChart3 className='h-4 w-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='font-bold text-2xl'>23</div>
+                <div className='font-bold text-2xl tabular-nums'>23</div>
                 <p className='text-muted-foreground text-xs'>
                   {t('dashboard.metrics.today', 'today')}
                 </p>
@@ -277,14 +285,16 @@ export function Dashboard() {
               <CardContent>
                 <div className='flex items-center justify-between'>
                   <Badge variant='outline'>89 documents</Badge>
-                  <Button size='sm' variant='outline'>
-                    {t('dashboard.aiFeatures.open', 'Open')}
+                  <Button asChild size='sm' variant='outline'>
+                    <Link to='/ai-documents'>
+                      {t('dashboard.aiFeatures.open', 'Open')}
+                    </Link>
                   </Button>
                 </div>
               </CardContent>
             </Card>
 
-            <Card className='cursor-pointer transition-shadow hover:shadow-md'>
+            <Card className='transition-shadow hover:shadow-md'>
               <CardHeader>
                 <CardTitle className='flex items-center gap-2'>
                   <MessageSquare className='h-5 w-5 text-green-600' />
@@ -300,14 +310,16 @@ export function Dashboard() {
               <CardContent>
                 <div className='flex items-center justify-between'>
                   <Badge variant='outline'>156 generated</Badge>
-                  <Button size='sm' variant='outline'>
-                    {t('dashboard.aiFeatures.open', 'Open')}
+                  <Button asChild size='sm' variant='outline'>
+                    <Link to='/ai-content'>
+                      {t('dashboard.aiFeatures.open', 'Open')}
+                    </Link>
                   </Button>
                 </div>
               </CardContent>
             </Card>
 
-            <Card className='cursor-pointer transition-shadow hover:shadow-md'>
+            <Card className='transition-shadow hover:shadow-md'>
               <CardHeader>
                 <CardTitle className='flex items-center gap-2'>
                   <BarChart3 className='h-5 w-5 text-purple-600' />
@@ -323,8 +335,10 @@ export function Dashboard() {
               <CardContent>
                 <div className='flex items-center justify-between'>
                   <Badge variant='outline'>23 queries</Badge>
-                  <Button size='sm' variant='outline'>
-                    {t('dashboard.aiFeatures.open', 'Open')}
+                  <Button asChild size='sm' variant='outline'>
+                    <Link to='/ai-analytics'>
+                      {t('dashboard.aiFeatures.open', 'Open')}
+                    </Link>
                   </Button>
                 </div>
               </CardContent>

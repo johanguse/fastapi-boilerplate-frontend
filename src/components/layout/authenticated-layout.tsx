@@ -1,7 +1,6 @@
-import { Outlet } from '@tanstack/react-router'
+import { Outlet, useLocation } from '@tanstack/react-router'
 import { EmailVerificationBanner } from '@/components/email-verification-banner'
 import { AppSidebar } from '@/components/layout/app-sidebar'
-import { NavPlanCard } from '@/components/nav-plan-card'
 import { NavSecondary } from '@/components/nav-secondary'
 import { SkipToMain } from '@/components/skip-to-main'
 import {
@@ -11,6 +10,7 @@ import {
   SidebarInset,
   SidebarProvider,
   SidebarRail,
+  SidebarTrigger,
 } from '@/components/ui/sidebar'
 import { LayoutProvider } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
@@ -20,6 +20,7 @@ import { useAuth } from '@/stores/auth-store'
 import { useSidebarData } from './hooks/use-sidebar-data'
 import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
+import { SidebarPlanCard } from './sidebar-plan-card'
 import { TeamSwitcher } from './team-switcher'
 
 type AuthenticatedLayoutProps = {
@@ -29,8 +30,24 @@ type AuthenticatedLayoutProps = {
 export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   const defaultOpen = getCookie('sidebar_state') !== 'false'
   const sidebarData = useSidebarData()
-  // Initialize auth data loading
   const { user } = useAuth()
+  const pathname = useLocation({ select: (location) => location.pathname })
+  const isOnboardingRoute = pathname.startsWith('/onboarding')
+
+  if (isOnboardingRoute) {
+    return (
+      <SearchProvider>
+        <LayoutProvider>
+          <SkipToMain />
+          <div className='min-h-svh bg-background'>
+            {children ?? <Outlet />}
+          </div>
+        </LayoutProvider>
+      </SearchProvider>
+    )
+  }
+
+  const isEmailUnverified = !!user && !user.is_verified && !user.emailVerified
 
   return (
     <SearchProvider>
@@ -51,31 +68,26 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
                   className='mt-auto'
                 />
               )}
-              <NavPlanCard />
             </SidebarContent>
             <SidebarFooter>
+              <SidebarPlanCard />
               <NavUser />
             </SidebarFooter>
             <SidebarRail />
           </AppSidebar>
           <SidebarInset
             className={cn(
-              // If layout is fixed, set the height
-              // to 100svh to prevent overflow
               'has-[[data-layout=fixed]]:h-svh',
-
-              // If layout is fixed and sidebar is inset,
-              // set the height to 100svh - 1rem (total margins) to prevent overflow
-              // 'peer-data-[variant=inset]:has-[[data-layout=fixed]]:h-[calc(100svh-1rem)]',
               'peer-data-[variant=inset]:has-[[data-layout=fixed]]:h-[calc(100svh-(var(--spacing)*4))]',
-
-              // Set content container, so we can use container queries
               '@container/content'
             )}
           >
-            {user && !user.is_verified && (
+            <div className='sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden'>
+              <SidebarTrigger className='-ml-1' />
+            </div>
+            {isEmailUnverified && (
               <div className='px-4 pt-4'>
-                <EmailVerificationBanner />
+                <EmailVerificationBanner email={user.email} />
               </div>
             )}
             {children ?? <Outlet />}

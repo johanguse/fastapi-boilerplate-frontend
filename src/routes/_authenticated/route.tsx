@@ -1,14 +1,18 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { AuthenticatedLayout } from '@/components/layout/authenticated-layout'
+import { storePlanSelection } from '@/features/billing/lib/plan-selection'
+import { storePromoCode } from '@/features/billing/lib/promo-code'
+import { needsOnboardingRedirect, needsSessionRehydrate } from '@/lib/auth-gate'
 import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/_authenticated')({
-  beforeLoad: async () => {
-    const authStore = useAuthStore.getState()
-    const { isInitialized, checkSession } = authStore
+  beforeLoad: async ({ location }) => {
+    storePlanSelection(location.searchStr)
+    storePromoCode(location.searchStr)
 
-    if (!isInitialized) {
-      await checkSession()
+    const authStore = useAuthStore.getState()
+    if (needsSessionRehydrate(authStore.user, authStore.isInitialized)) {
+      await authStore.checkSession()
     }
 
     const { user } = useAuthStore.getState()
@@ -17,12 +21,12 @@ export const Route = createFileRoute('/_authenticated')({
       throw redirect({
         to: '/sign-in',
         search: {
-          redirect: window.location.pathname,
+          redirect: location.href,
         },
       })
     }
 
-    if (!user.onboarding_completed) {
+    if (needsOnboardingRedirect(user, location.pathname)) {
       throw redirect({
         to: '/onboarding',
       })

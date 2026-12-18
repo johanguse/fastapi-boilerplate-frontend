@@ -9,7 +9,6 @@ import { toast } from 'sonner'
 import { z } from 'zod/v4'
 import { SocialLogin } from '@/components/auth/social-login'
 import { PasswordInput } from '@/components/password-input'
-import { TurnstileWidget } from '@/components/turnstile-widget'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -26,8 +25,9 @@ import {
   InputOTPSeparator,
   InputOTPSlot,
 } from '@/components/ui/input-otp'
-import { useTurnstile } from '@/hooks/use-turnstile'
+import { useAuthTurnstile } from '@/features/auth/turnstile'
 import { getLoginSchema, type LoginFormData } from '@/lib/auth'
+import { safeRedirectPath } from '@/lib/auth-gate'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/stores/auth-store'
 
@@ -35,8 +35,6 @@ interface UserAuthFormProps extends React.HTMLAttributes<HTMLFormElement> {
   readonly redirectTo?: string
 }
 
-// otp field is optional so form.handleSubmit works across both steps;
-// the button's disabled state guards against premature submission
 const createOtpFormSchema = (
   t: (key: string, defaultValue: string) => string
 ) =>
@@ -73,7 +71,7 @@ function OtpLoginForm({
   const { t } = useTranslation()
   const { checkSession } = useAuth()
   const [otpStep, setOtpStep] = useState<'email' | 'code'>('email')
-  const turnstile = useTurnstile()
+  const turnstile = useAuthTurnstile()
 
   const otpFormSchema = createOtpFormSchema(t)
   const otpForm = useForm<z.infer<typeof otpFormSchema>>({
@@ -83,22 +81,30 @@ function OtpLoginForm({
 
   const otpEmail = otpForm.watch('email')
   const otpCode = otpForm.watch('otp')
+  const safeTarget = safeRedirectPath(redirectTo, '/')
 
   const sendOtpMutation = useMutation({
     mutationFn: async (email: string) => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+      if (turnstile.token) {
+        headers['x-captcha-response'] = turnstile.token
+      }
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/v1/auth/otp/send`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           credentials: 'include',
           body: JSON.stringify({ email }),
         }
       )
       if (!response.ok) {
-        const error = await response.json()
+        const error = await response.json().catch(() => ({}))
         throw new Error(
-          error.detail?.message || 'Failed to send verification code'
+          error.detail?.message ||
+            t('auth.otp.sendError', 'Failed to send verification code')
         )
       }
       return response.json()
@@ -109,24 +115,34 @@ function OtpLoginForm({
       toast.success(t('auth.otp.sent', 'Verification code sent to your email'))
     },
     onError: (error: Error) => {
+      turnstile.reset()
       toast.error(error.message)
     },
   })
 
   const verifyOtpMutation = useMutation({
     mutationFn: async ({ email, code }: { email: string; code: string }) => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+      if (turnstile.token) {
+        headers['x-captcha-response'] = turnstile.token
+      }
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/v1/auth/otp/verify`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           credentials: 'include',
           body: JSON.stringify({ email, code }),
         }
       )
       if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.detail?.message || 'Invalid or expired code')
+        const error = await response.json().catch(() => ({}))
+        throw new Error(
+          error.detail?.message ||
+            t('auth.otp.invalidCode', 'Invalid or expired code')
+        )
       }
       return response.json()
     },
@@ -135,17 +151,17 @@ function OtpLoginForm({
       if (data.user) {
         await checkSession()
         toast.success(t('auth.welcome', 'Welcome!'))
-        await new Promise((resolve) => setTimeout(resolve, 500))
-        if (data.user && !data.user.onboarding_completed) {
+        if (!data.user.onboarding_completed) {
           navigate({ to: '/onboarding', replace: true })
         } else {
           const targetPath =
-            redirectTo && redirectTo !== '/onboarding' ? redirectTo : '/'
-          navigate({ to: targetPath, replace: true })
+            safeTarget !== '/onboarding' ? safeTarget : '/dashboard'
+          navigate({ href: targetPath, replace: true })
         }
       }
     },
     onError: (error: Error) => {
+      turnstile.reset()
       toast.error(error.message)
       otpForm.setError('otp', { type: 'manual', message: error.message })
     },
@@ -154,6 +170,7 @@ function OtpLoginForm({
   return (
     <Form {...otpForm}>
       <form
+        noValidate
         onSubmit={otpForm.handleSubmit((data) => {
           if (otpStep === 'email') {
             if (data.email) sendOtpMutation.mutate(data.email)
@@ -161,7 +178,7 @@ function OtpLoginForm({
             verifyOtpMutation.mutate({ email: data.email, code: data.otp })
           }
         })}
-        className={cn('grid gap-3', className)}
+        className={cn('grid gap-3.5', className)}
         {...props}
       >
         {otpStep === 'email' ? (
@@ -174,6 +191,9 @@ function OtpLoginForm({
                   <FormLabel>{t('auth.email', 'Email')}</FormLabel>
                   <FormControl>
                     <Input
+                      type='email'
+                      inputMode='email'
+                      autoComplete='email'
                       placeholder={t(
                         'auth.emailPlaceholder',
                         'Enter your email address'
@@ -185,17 +205,11 @@ function OtpLoginForm({
                 </FormItem>
               )}
             />
-            <TurnstileWidget
-              ref={turnstile.ref}
-              onSuccess={turnstile.onSuccess}
-              onExpire={turnstile.onExpire}
-              onError={turnstile.onError}
-              className='mt-2'
-            />
+            {turnstile.widget}
             <Button
-              className='mt-2'
+              className='mt-1'
               disabled={
-                sendOtpMutation.isPending || !otpEmail || !turnstile.isVerified
+                sendOtpMutation.isPending || !otpEmail || !turnstile.ready
               }
             >
               {sendOtpMutation.isPending ? (
@@ -208,7 +222,7 @@ function OtpLoginForm({
           </>
         ) : (
           <>
-            <div className='mb-2 text-center text-muted-foreground text-sm'>
+            <div className='mb-1 text-center text-muted-foreground text-sm'>
               {t(
                 'auth.otp.enterCode',
                 'Enter the 6-digit code sent to {{email}}',
@@ -244,19 +258,13 @@ function OtpLoginForm({
                 </FormItem>
               )}
             />
-            <TurnstileWidget
-              ref={turnstile.ref}
-              onSuccess={turnstile.onSuccess}
-              onExpire={turnstile.onExpire}
-              onError={turnstile.onError}
-              className='mt-2'
-            />
+            {turnstile.widget}
             <Button
-              className='mt-2'
+              className='mt-1'
               disabled={
                 verifyOtpMutation.isPending ||
                 otpCode?.length !== 6 ||
-                !turnstile.isVerified
+                !turnstile.ready
               }
             >
               {verifyOtpMutation.isPending ? (
@@ -293,7 +301,11 @@ function OtpLoginForm({
           </span>
         </Button>
 
-        <SocialLogin className='mt-2' redirectTo={redirectTo || '/dashboard'} />
+        <SocialLogin
+          className='mt-1'
+          dividerPosition='top'
+          redirectTo={safeTarget}
+        />
       </form>
     </Form>
   )
@@ -319,42 +331,44 @@ function PasswordLoginForm({
   const navigate = useNavigate()
   const { t } = useTranslation()
   const { login } = useAuth()
-  const turnstile = useTurnstile()
+  const turnstile = useAuthTurnstile()
 
   const form = useForm<LoginFormData>({
     resolver: zodResolver(getLoginSchema()),
     defaultValues: { email: initialEmail, password: '' },
   })
 
+  const safeTarget = safeRedirectPath(redirectTo, '/')
+
   const loginMutation = useMutation({
-    mutationFn: ({ email, password }: LoginFormData) => login(email, password),
-    onSuccess: async (user) => {
+    mutationFn: ({ email, password }: LoginFormData) =>
+      turnstile.token
+        ? login(email, password, turnstile.token)
+        : login(email, password),
+    onSuccess: (user) => {
       turnstile.reset()
       form.clearErrors()
-      // biome-ignore lint/suspicious/noConsole: Debug login flow
-      console.log('Login onSuccess - user data:', user)
       toast.success(t('auth.welcome', 'Welcome!'))
-      await new Promise((resolve) => setTimeout(resolve, 500))
       if (user && !user.onboarding_completed) {
-        // biome-ignore lint/suspicious/noConsole: Debug navigation
-        console.log('Navigating to /onboarding')
         navigate({ to: '/onboarding', replace: true })
       } else {
-        const targetPath =
-          redirectTo && redirectTo !== '/onboarding' ? redirectTo : '/'
-        // biome-ignore lint/suspicious/noConsole: Debug navigation
-        console.log('Navigating to:', targetPath)
-        navigate({ to: targetPath, replace: true })
+        const targetPath = safeTarget !== '/onboarding' ? safeTarget : '/'
+        navigate({ href: targetPath, replace: true })
       }
     },
     onError: (error: unknown) => {
+      turnstile.reset()
       const axiosError = error as {
+        message?: string
         response?: {
-          data?: { detail?: { error?: string; message?: string } }
+          data?: { detail?: { error?: string; message?: string } | string }
         }
       }
-      const errorType = axiosError.response?.data?.detail?.error
-      const backendMessage = axiosError.response?.data?.detail?.message
+      const detail = axiosError.response?.data?.detail
+      const errorType = typeof detail === 'object' ? detail?.error : undefined
+      const backendMessage =
+        typeof detail === 'object' ? detail?.message : detail
+
       let errorMessage: string
       if (errorType === 'EMAIL_NOT_VERIFIED') {
         errorMessage =
@@ -363,25 +377,21 @@ function PasswordLoginForm({
             'auth.emailNotVerified',
             'Please verify your email address before logging in. Check your inbox for the verification link.'
           )
+      } else if (axiosError.message && !axiosError.response) {
+        errorMessage = axiosError.message
       } else {
-        errorMessage = t(
-          'auth.invalidCredentials',
-          'Invalid email or password.'
-        )
+        errorMessage =
+          backendMessage ||
+          t('auth.invalidCredentials', 'Invalid email or password.')
       }
       form.setError('root', { type: 'manual', message: errorMessage })
       toast.error(errorMessage)
-      if (error instanceof Error) {
-        // biome-ignore lint/suspicious/noConsole: Intentional error logging
-        console.error('Login error:', error.message)
-      }
     },
   })
 
   function onSubmit(data: LoginFormData) {
     if (form.formState.errors.root) form.clearErrors('root')
     loginMutation.mutate(data)
-    turnstile.reset()
   }
 
   const clearRootError = () => {
@@ -391,17 +401,24 @@ function PasswordLoginForm({
   return (
     <Form {...form}>
       <form
+        noValidate
         onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-3', className)}
+        className={cn('grid gap-3.5', className)}
         {...props}
       >
+        <SocialLogin dividerPosition='bottom' redirectTo={safeTarget} />
+
         {form.formState.errors.root && (
-          <div className='mb-4 rounded-md border border-destructive bg-destructive/10 p-3'>
+          <div
+            role='alert'
+            className='rounded-md border border-destructive/40 bg-destructive/10 p-3'
+          >
             <p className='font-medium text-destructive text-sm'>
               {form.formState.errors.root.message}
             </p>
           </div>
         )}
+
         <FormField
           control={form.control}
           name='email'
@@ -410,6 +427,9 @@ function PasswordLoginForm({
               <FormLabel>{t('auth.email', 'Email')}</FormLabel>
               <FormControl>
                 <Input
+                  type='email'
+                  inputMode='email'
+                  autoComplete='email'
                   placeholder={t(
                     'auth.emailPlaceholder',
                     'Enter your email address'
@@ -425,6 +445,7 @@ function PasswordLoginForm({
             </FormItem>
           )}
         />
+
         <FormField
           control={form.control}
           name='password'
@@ -433,6 +454,7 @@ function PasswordLoginForm({
               <FormLabel>{t('auth.password', 'Password')}</FormLabel>
               <FormControl>
                 <PasswordInput
+                  autoComplete='current-password'
                   placeholder={t(
                     'auth.passwordPlaceholder',
                     'Enter your password'
@@ -447,23 +469,19 @@ function PasswordLoginForm({
               <FormMessage />
               <Link
                 to='/forgot-password'
-                className='absolute end-0 -top-0.5 font-medium text-muted-foreground text-sm hover:opacity-75'
+                className='absolute end-0 -top-0.5 font-medium text-muted-foreground text-xs hover:text-primary'
               >
                 {t('auth.forgotPassword', 'Forgot password?')}
               </Link>
             </FormItem>
           )}
         />
-        <TurnstileWidget
-          ref={turnstile.ref}
-          onSuccess={turnstile.onSuccess}
-          onExpire={turnstile.onExpire}
-          onError={turnstile.onError}
-          className='mt-2'
-        />
+
+        {turnstile.widget}
+
         <Button
-          className='mt-2'
-          disabled={loginMutation.isPending || !turnstile.isVerified}
+          className='mt-1'
+          disabled={loginMutation.isPending || !turnstile.ready}
         >
           {loginMutation.isPending ? (
             <Loader2 className='animate-spin' />
@@ -484,8 +502,6 @@ function PasswordLoginForm({
             {t('auth.getCode', 'Get a code instead')}
           </span>
         </Button>
-
-        <SocialLogin className='mt-2' redirectTo={redirectTo || '/dashboard'} />
       </form>
     </Form>
   )

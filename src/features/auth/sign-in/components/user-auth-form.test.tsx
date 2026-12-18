@@ -24,15 +24,12 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
-vi.mock('@/hooks/use-turnstile', () => ({
-  useTurnstile: () => ({
+vi.mock('@/features/auth/turnstile', () => ({
+  useAuthTurnstile: () => ({
     token: 'mock-token',
-    isVerified: true,
-    ref: { current: null },
+    ready: true,
     reset: vi.fn(),
-    onSuccess: vi.fn(),
-    onExpire: vi.fn(),
-    onError: vi.fn(),
+    widget: null,
   }),
 }))
 
@@ -183,7 +180,11 @@ describe('UserAuthForm', () => {
 
     // Wait for login to be called
     await waitFor(() => {
-      expect(mockLogin).toHaveBeenCalledWith('test@example.com', 'password123')
+      expect(mockLogin).toHaveBeenCalledWith(
+        'test@example.com',
+        'password123',
+        'mock-token'
+      )
     })
   })
 

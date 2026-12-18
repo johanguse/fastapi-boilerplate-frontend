@@ -1,7 +1,7 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Check, Loader2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import BillingInfoModal from '@/components/billing-info-modal'
@@ -17,34 +17,22 @@ import {
 } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { useOrganizations } from '@/hooks/use-organizations'
-import { api, authApi } from '@/lib/api'
+import { ChangePlanDialog } from '@/features/billing/components/change-plan-dialog'
+import { PromoCodeBadge } from '@/features/billing/components/promo-code-badge'
+import {
+  useBillingActions,
+  useBillingData,
+} from '@/features/billing/hooks/use-billing-page'
+import { useCanManageBilling } from '@/features/billing/hooks/use-can-manage-billing'
+import { readPlanSelection } from '@/features/billing/lib/plan-selection'
+import type { BillingCycle, SubscriptionPlan } from '@/features/billing/types'
+import { authApi } from '@/lib/api'
 
 export const Route = createFileRoute('/_authenticated/pricing/')({
   component: PricingPage,
 })
 
-interface Plan {
-  id: string
-  name: string
-  display_name: string
-  description: string
-  price_monthly_usd: number
-  price_yearly_usd: number
-  price_monthly_eur?: number
-  price_yearly_eur?: number
-  price_monthly_gbp?: number
-  price_yearly_gbp?: number
-  price_monthly_brl?: number
-  price_yearly_brl?: number
-  max_projects: number
-  max_users: number
-  max_storage_gb: number
-  features: string[]
-  is_popular?: boolean
-}
-
-const defaultPlans: Plan[] = [
+const defaultPlans: SubscriptionPlan[] = [
   {
     id: 'starter',
     name: 'starter',
@@ -116,55 +104,60 @@ const defaultPlans: Plan[] = [
   },
 ]
 
+const LIVE_STRIPE_STATUSES = new Set([
+  'active',
+  'trialing',
+  'past_due',
+  'unpaid',
+])
+
+function extractFeatureList(plan: SubscriptionPlan): string[] {
+  if (Array.isArray(plan.features)) {
+    return plan.features.slice(3)
+  }
+  return []
+}
+
 function PricingPage() {
   const { t, i18n } = useTranslation()
-  const { activeOrganization } = useOrganizations()
+  const { canManageBilling } = useCanManageBilling()
+  const { activeOrganization, subscription, plans } = useBillingData()
+  const {
+    checkoutMutation,
+    previewPlanChangeMutation,
+    changePlanMutation,
+    pendingPlanChange,
+    clearPendingPlanChange,
+  } = useBillingActions()
+
   const [isYearly, setIsYearly] = useState(false)
+  const [highlightedPlan, setHighlightedPlan] = useState<string | null>(null)
   const [isBillingModalOpen, setIsBillingModalOpen] = useState(false)
-  const [pendingPlan, setPendingPlan] = useState<Plan | null>(null)
-  // Fetch latest user data to ensure we have the most recent billing info
+  const [pendingPlan, setPendingPlan] = useState<SubscriptionPlan | null>(null)
+
+  useEffect(() => {
+    const saved = readPlanSelection(window.location.search)
+    if (saved) {
+      setIsYearly(saved.billing === 'yearly')
+      setHighlightedPlan(saved.plan)
+    }
+  }, [])
+
   const { data: currentUser } = useQuery({
     queryKey: ['user', 'me'],
     queryFn: () => authApi.getCurrentUser(),
   })
 
-  const subscribeMutation = useMutation({
-    mutationFn: async ({
-      plan,
-      isYearly,
-    }: {
-      plan: Plan
-      isYearly: boolean
-    }) => {
-      const response = await api.post(
-        `/api/v1/subscriptions/organizations/${activeOrganization!.id}/checkout`,
-        {
-          price_id: `price_${plan.id}_${isYearly ? 'yearly' : 'monthly'}`,
-          success_url: `${window.location.origin}/settings?subscription=success`,
-          cancel_url: `${window.location.origin}/pricing?subscription=canceled`,
-        }
-      )
-      return response.data
-    },
-    onError: (error: unknown) => {
-      let errorMessage = t('pricing.errors.checkoutFailed')
-      if (
-        error &&
-        typeof error === 'object' &&
-        'response' in error &&
-        error.response &&
-        typeof error.response === 'object' &&
-        'data' in error.response &&
-        error.response.data &&
-        typeof error.response.data === 'object' &&
-        'detail' in error.response.data &&
-        typeof error.response.data.detail === 'string'
-      ) {
-        errorMessage = error.response.data.detail
-      }
-      toast.error(errorMessage)
-    },
-  })
+  const availablePlans: SubscriptionPlan[] =
+    plans && plans.length > 0
+      ? plans.filter((p) => p.name.toLowerCase() !== 'free')
+      : defaultPlans
+
+  const displayPlans = availablePlans.length > 0 ? availablePlans : defaultPlans
+
+  const hasLiveStripeSubscription =
+    Boolean(subscription?.stripe_subscription_id) &&
+    LIVE_STRIPE_STATUSES.has(subscription?.status ?? '')
 
   const getCurrency = () => {
     const lang = i18n.language
@@ -175,34 +168,58 @@ function PricingPage() {
     return 'USD'
   }
 
-  const formatPrice = (plan: Plan) => {
+  const formatPrice = (plan: SubscriptionPlan) => {
     const currency = getCurrency()
     const priceKey = isYearly
-      ? (`price_yearly_${currency.toLowerCase()}` as keyof Plan)
-      : (`price_monthly_${currency.toLowerCase()}` as keyof Plan)
+      ? (`price_yearly_${currency.toLowerCase()}` as keyof SubscriptionPlan)
+      : (`price_monthly_${currency.toLowerCase()}` as keyof SubscriptionPlan)
 
-    let price = plan[priceKey] as number
+    let price = plan[priceKey] as number | null | undefined
     if (!price) {
       price = isYearly ? plan.price_yearly_usd : plan.price_monthly_usd
     }
 
     const amount = price / 100
-
     return new Intl.NumberFormat(i18n.language, {
       style: 'currency',
-      currency: currency,
+      currency,
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     }).format(amount)
   }
 
-  const handleSubscribe = (plan: Plan) => {
+  const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (!activeOrganization) {
-      toast.error(t('pricing.errors.noOrganization'))
+      toast.error(
+        t(
+          'pricing.errors.noOrganization',
+          'Please select an organization first'
+        )
+      )
       return
     }
 
-    // Check if user has required billing info
+    if (!canManageBilling) {
+      toast.error(
+        t(
+          'billing.restricted.description',
+          'Only organization owners and admins can manage subscriptions.'
+        )
+      )
+      return
+    }
+
+    const cycle: BillingCycle = isYearly ? 'yearly' : 'monthly'
+
+    if (hasLiveStripeSubscription) {
+      previewPlanChangeMutation.mutate({
+        plan: plan.name,
+        planDisplayName: plan.display_name,
+        cycle,
+      })
+      return
+    }
+
     const hasBillingInfo =
       currentUser?.address_street &&
       currentUser?.address_city &&
@@ -218,18 +235,17 @@ function PricingPage() {
       return
     }
 
-    subscribeMutation.mutate(
-      { plan, isYearly },
-      {
-        onSuccess: (data) => {
-          // Redirect to Stripe checkout
-          if (data.checkout_url) {
-            window.location.href = data.checkout_url
-          }
-        },
-      }
-    )
+    checkoutMutation.mutate({
+      plan: plan.name,
+      cycle,
+      returnTo: '/settings/billing',
+    })
   }
+
+  const isBusy =
+    checkoutMutation.isPending ||
+    previewPlanChangeMutation.isPending ||
+    changePlanMutation.isPending
 
   return (
     <div className='container mx-auto px-4 py-8'>
@@ -242,14 +258,34 @@ function PricingPage() {
         onSuccess={() => {
           setIsBillingModalOpen(false)
           if (pendingPlan) {
-            handleSubscribe(pendingPlan)
+            checkoutMutation.mutate({
+              plan: pendingPlan.name,
+              cycle: isYearly ? 'yearly' : 'monthly',
+              returnTo: '/settings/billing',
+            })
+            setPendingPlan(null)
           }
         }}
         actionType='subscription'
       />
+
+      <ChangePlanDialog
+        pending={pendingPlanChange}
+        isPending={changePlanMutation.isPending}
+        onCancel={clearPendingPlanChange}
+        onConfirm={(pending) =>
+          changePlanMutation.mutate({
+            plan: pending.planName,
+            cycle: pending.cycle,
+          })
+        }
+      />
+
       <div className='mx-auto max-w-6xl'>
-        {/* Header */}
         <div className='mb-12 text-center'>
+          <div className='mb-3 flex justify-center'>
+            <PromoCodeBadge />
+          </div>
           <h1 className='mb-4 font-bold text-4xl'>
             {t('pricing.title', { defaultValue: 'Choose Your Plan' })}
           </h1>
@@ -260,7 +296,6 @@ function PricingPage() {
             )}
           </p>
 
-          {/* Billing Toggle */}
           <div className='flex items-center justify-center gap-4'>
             <Label
               htmlFor='billing-toggle'
@@ -285,101 +320,115 @@ function PricingPage() {
           </div>
         </div>
 
-        {/* Pricing Cards */}
         <div className='grid gap-8 md:grid-cols-3'>
-          {defaultPlans.map((plan) => (
-            <Card
-              key={plan.id}
-              className={
-                plan.is_popular
-                  ? 'relative border-primary shadow-lg'
-                  : 'relative'
-              }
-            >
-              {plan.is_popular && (
-                <div className='absolute -top-4 left-1/2 -translate-x-1/2'>
-                  <Badge className='px-4 py-1'>
-                    {t('pricing.popular', 'Most Popular')}
-                  </Badge>
-                </div>
-              )}
+          {displayPlans.map((plan) => {
+            const isPopular =
+              plan.is_popular ||
+              plan.name === 'pro' ||
+              plan.name === highlightedPlan
+            const isCurrentPlan =
+              hasLiveStripeSubscription &&
+              subscription?.plan?.name === plan.name &&
+              (subscription?.billing_cycle ?? 'monthly') ===
+                (isYearly ? 'yearly' : 'monthly')
 
-              <CardHeader>
-                <CardTitle className='text-2xl'>{plan.display_name}</CardTitle>
-                <CardDescription>{plan.description}</CardDescription>
-                <div className='mt-4'>
-                  <span className='font-bold text-4xl'>
-                    {formatPrice(plan)}
-                  </span>
-                  <span className='text-muted-foreground'>
-                    /
-                    {isYearly
-                      ? t('pricing.year', 'year')
-                      : t('pricing.month', 'month')}
-                  </span>
-                </div>
-              </CardHeader>
+            return (
+              <Card
+                key={String(plan.id)}
+                className={
+                  isPopular ? 'relative border-primary shadow-lg' : 'relative'
+                }
+              >
+                {isPopular && (
+                  <div className='absolute -top-4 left-1/2 -translate-x-1/2'>
+                    <Badge className='px-4 py-1'>
+                      {t('pricing.popular', 'Most Popular')}
+                    </Badge>
+                  </div>
+                )}
 
-              <CardContent>
-                <ul className='space-y-3'>
-                  <li className='flex items-center gap-2'>
-                    <Check className='h-5 w-5 text-primary' />
-                    <span>
-                      {t('pricing.features.projects', {
-                        count: plan.max_projects,
-                        defaultValue: `${plan.max_projects} projects`,
-                      })}
+                <CardHeader>
+                  <CardTitle className='text-2xl'>
+                    {plan.display_name}
+                  </CardTitle>
+                  <CardDescription>{plan.description}</CardDescription>
+                  <div className='mt-4'>
+                    <span className='font-bold text-4xl tabular-nums'>
+                      {formatPrice(plan)}
                     </span>
-                  </li>
-                  <li className='flex items-center gap-2'>
-                    <Check className='h-5 w-5 text-primary' />
-                    <span>
-                      {t('pricing.features.users', {
-                        count: plan.max_users,
-                        defaultValue: `${plan.max_users} team members`,
-                      })}
+                    <span className='text-muted-foreground'>
+                      /
+                      {isYearly
+                        ? t('pricing.year', 'year')
+                        : t('pricing.month', 'month')}
                     </span>
-                  </li>
-                  <li className='flex items-center gap-2'>
-                    <Check className='h-5 w-5 text-primary' />
-                    <span>
-                      {t('pricing.features.storage', {
-                        size: plan.max_storage_gb,
-                        defaultValue: `${plan.max_storage_gb}GB storage`,
-                      })}
-                    </span>
-                  </li>
-                  {plan.features.slice(3).map((feature, index) => (
-                    <li key={index} className='flex items-center gap-2'>
+                  </div>
+                </CardHeader>
+
+                <CardContent>
+                  <ul className='space-y-3'>
+                    <li className='flex items-center gap-2'>
                       <Check className='h-5 w-5 text-primary' />
-                      <span>{feature}</span>
+                      <span>
+                        {t('pricing.features.projects', {
+                          count: plan.max_projects,
+                          defaultValue: `${plan.max_projects} projects`,
+                        })}
+                      </span>
                     </li>
-                  ))}
-                </ul>
-              </CardContent>
+                    <li className='flex items-center gap-2'>
+                      <Check className='h-5 w-5 text-primary' />
+                      <span>
+                        {t('pricing.features.users', {
+                          count: plan.max_users,
+                          defaultValue: `${plan.max_users} team members`,
+                        })}
+                      </span>
+                    </li>
+                    <li className='flex items-center gap-2'>
+                      <Check className='h-5 w-5 text-primary' />
+                      <span>
+                        {t('pricing.features.storage', {
+                          size: plan.max_storage_gb,
+                          defaultValue: `${plan.max_storage_gb}GB storage`,
+                        })}
+                      </span>
+                    </li>
+                    {extractFeatureList(plan).map((feature) => (
+                      <li key={feature} className='flex items-center gap-2'>
+                        <Check className='h-5 w-5 text-primary' />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
 
-              <CardFooter>
-                <Button
-                  className='w-full'
-                  variant={plan.is_popular ? 'default' : 'outline'}
-                  onClick={() => handleSubscribe(plan)}
-                  disabled={subscribeMutation.isPending}
-                >
-                  {subscribeMutation.isPending ? (
-                    <>
-                      <Loader2 className='mr-2 h-4 w-4 animate-spin' />
-                      {t('pricing.loading', 'Processing...')}
-                    </>
-                  ) : (
-                    t('pricing.subscribe', 'Get Started')
-                  )}
-                </Button>
-              </CardFooter>
-            </Card>
-          ))}
+                <CardFooter>
+                  <Button
+                    className='w-full'
+                    variant={isPopular ? 'default' : 'outline'}
+                    onClick={() => handleSelectPlan(plan)}
+                    disabled={isBusy || isCurrentPlan}
+                  >
+                    {isBusy ? (
+                      <>
+                        <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                        {t('pricing.loading', 'Processing...')}
+                      </>
+                    ) : isCurrentPlan ? (
+                      t('pricing.currentPlan', 'Current Plan')
+                    ) : hasLiveStripeSubscription ? (
+                      t('pricing.switchPlan', 'Switch Plan')
+                    ) : (
+                      t('pricing.subscribe', 'Get Started')
+                    )}
+                  </Button>
+                </CardFooter>
+              </Card>
+            )
+          })}
         </div>
 
-        {/* FAQ Section */}
         <div className='mt-16'>
           <h2 className='mb-8 text-center font-bold text-2xl'>
             {t('pricing.faq.title', 'Frequently Asked Questions')}
@@ -411,7 +460,7 @@ function PricingPage() {
                 <p className='text-muted-foreground'>
                   {t(
                     'pricing.faq.change.answer',
-                    'Absolutely! You can upgrade or downgrade your plan at any time. Changes will be prorated automatically.'
+                    'Absolutely! You can upgrade or downgrade your plan at any time. Upgrades are prorated automatically and downgrades take effect at the end of your billing period.'
                   )}
                 </p>
               </CardContent>

@@ -5,7 +5,7 @@ import { OnboardingProvider } from '../context/onboarding-context'
 import { OnboardingProfile } from './onboarding-profile'
 
 // Mock fetch for API calls
-global.fetch = vi.fn()
+globalThis.fetch = vi.fn()
 
 vi.mock('@/hooks/use-turnstile', () => ({
   useTurnstile: () => ({
@@ -67,7 +67,7 @@ describe('OnboardingProfile', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    ;(global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       json: async () => ({ success: true }),
     } as Response)

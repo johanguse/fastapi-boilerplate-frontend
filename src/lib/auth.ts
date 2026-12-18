@@ -163,11 +163,11 @@ export const getRegisterSchema = () =>
       password: z
         .string()
         .min(
-          6,
+          8,
           i18n.t(
             'auth.passwordTooShort',
-            'Password must be at least 6 characters',
-            { count: 6 }
+            'Password must be at least 8 characters',
+            { count: 8 }
           )
         ),
       name: z.string().min(

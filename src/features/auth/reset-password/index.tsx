@@ -1,13 +1,15 @@
-import { useSearch } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
+import { AlertCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
 import {
-  Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
 import { AuthLayout } from '../auth-layout'
+import { AuthCard, AuthStatusBadge } from '../components/auth-surface'
 import { ResetPasswordForm } from './components/reset-password-form'
 
 export function ResetPassword() {
@@ -18,10 +20,13 @@ export function ResetPassword() {
 
   if (!token) {
     return (
-      <AuthLayout>
-        <Card className='gap-4'>
-          <CardHeader>
-            <CardTitle className='text-lg tracking-tight'>
+      <AuthLayout variant='focused'>
+        <AuthCard>
+          <CardHeader className='space-y-1.5 text-center'>
+            <AuthStatusBadge tone='destructive'>
+              <AlertCircle className='size-6' aria-hidden='true' />
+            </AuthStatusBadge>
+            <CardTitle className='text-xl tracking-tight'>
               {t('auth.resetPasswordTitle', 'Reset Password')}
             </CardTitle>
             <CardDescription>
@@ -31,16 +36,28 @@ export function ResetPassword() {
               )}
             </CardDescription>
           </CardHeader>
-        </Card>
+          <CardContent className='flex flex-col gap-2'>
+            <Button asChild>
+              <Link to='/forgot-password'>
+                {t('auth.requestNewResetLink', 'Request a new reset link')}
+              </Link>
+            </Button>
+            <Button asChild variant='ghost' size='sm'>
+              <Link to='/sign-in'>
+                {t('auth.backToSignIn', 'Back to sign in')}
+              </Link>
+            </Button>
+          </CardContent>
+        </AuthCard>
       </AuthLayout>
     )
   }
 
   return (
-    <AuthLayout>
-      <Card className='gap-4'>
-        <CardHeader>
-          <CardTitle className='text-lg tracking-tight'>
+    <AuthLayout variant='focused'>
+      <AuthCard>
+        <CardHeader className='space-y-1.5'>
+          <CardTitle className='text-xl tracking-tight'>
             {t('auth.resetPasswordTitle', 'Reset Password')}
           </CardTitle>
           <CardDescription>
@@ -53,7 +70,7 @@ export function ResetPassword() {
         <CardContent>
           <ResetPasswordForm token={token} />
         </CardContent>
-      </Card>
+      </AuthCard>
     </AuthLayout>
   )
 }

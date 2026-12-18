@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import {
-  Card,
   CardContent,
   CardDescription,
   CardFooter,
@@ -9,16 +8,17 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { AuthLayout } from '../auth-layout'
+import { AuthCard } from '../components/auth-surface'
 import { ForgotPasswordForm } from './components/forgot-password-form'
 
 export function ForgotPassword() {
   const { t } = useTranslation()
 
   return (
-    <AuthLayout>
-      <Card className='gap-4'>
-        <CardHeader>
-          <CardTitle className='text-lg tracking-tight'>
+    <AuthLayout variant='focused'>
+      <AuthCard>
+        <CardHeader className='space-y-1.5'>
+          <CardTitle className='text-xl tracking-tight'>
             {t('auth.forgotPasswordTitle', 'Forgot Password')}
           </CardTitle>
           <CardDescription>
@@ -32,18 +32,17 @@ export function ForgotPassword() {
           <ForgotPasswordForm />
         </CardContent>
         <CardFooter>
-          <p className='mx-auto text-balance px-8 text-center text-muted-foreground text-sm'>
-            {t('auth.dontHaveAccount', "Don't have an account?")}{' '}
+          <p className='mx-auto text-balance px-4 text-center text-muted-foreground text-sm'>
+            {t('auth.rememberedPassword', 'Remembered your password?')}{' '}
             <Link
-              to='/sign-up'
-              className='underline underline-offset-4 hover:text-primary'
+              to='/sign-in'
+              className='font-medium text-foreground underline underline-offset-4 hover:text-primary'
             >
-              {t('auth.signUp', 'Sign Up')}
+              {t('auth.signIn', 'Sign In')}
             </Link>
-            .
           </p>
         </CardFooter>
-      </Card>
+      </AuthCard>
     </AuthLayout>
   )
 }

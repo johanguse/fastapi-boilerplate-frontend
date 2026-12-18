@@ -1,12 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useNavigate } from '@tanstack/react-router'
-import { ArrowRight, Loader2 } from 'lucide-react'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, Loader2, MailCheck } from 'lucide-react'
+import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod/v4'
-import { TurnstileWidget } from '@/components/turnstile-widget'
 import { Button } from '@/components/ui/button'
 import {
   Form,
@@ -17,26 +17,18 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { formatTime, useTimer } from '@/hooks/use-timer'
-import { useTurnstile } from '@/hooks/use-turnstile'
+import { AuthStatusBadge } from '@/features/auth/components/auth-surface'
+import { useAuthTurnstile } from '@/features/auth/turnstile'
+import { authApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export function ForgotPasswordForm({
   className,
   ...props
 }: Readonly<React.HTMLAttributes<HTMLFormElement>>) {
-  const navigate = useNavigate()
   const { t } = useTranslation()
-  const [isLoading, setIsLoading] = useState(false)
-  const turnstile = useTurnstile()
-  const [canSubmit, setCanSubmit] = useState(true)
-
-  // Rate limiting timer (5 minutes = 300 seconds)
-  const timer = useTimer(300, {
-    onComplete: () => {
-      setCanSubmit(true)
-    },
-  })
+  const turnstile = useAuthTurnstile()
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null)
 
   const formSchema = z.object({
     email: z.email({
@@ -52,88 +44,74 @@ export function ForgotPasswordForm({
     defaultValues: { email: '' },
   })
 
-  // React 19.2: useEffectEvent captures latest timer.start
-  // Start timer once when component mounts without dependency issues
-  const startTimer = useEffectEvent(() => {
-    timer.start()
+  const forgotMutation = useMutation({
+    mutationFn: (email: string) =>
+      authApi.forgotPassword(email, turnstile.token),
+    onSuccess: (_res, email) => {
+      turnstile.reset()
+      setSubmittedEmail(email)
+      form.reset()
+    },
+    onError: (error: unknown) => {
+      turnstile.reset()
+      const axiosError = error as {
+        response?: { data?: { detail?: { message?: string } | string } }
+        message?: string
+      }
+      const detail = axiosError.response?.data?.detail
+      const message =
+        (typeof detail === 'object' ? detail?.message : detail) ||
+        axiosError.message ||
+        t('common.error', 'An error occurred')
+      toast.error(message)
+    },
   })
 
-  useEffect(() => {
-    startTimer()
-  }, [])
-
-  async function onSubmit(data: z.infer<typeof formSchema>) {
-    if (!canSubmit) {
-      toast.error(
-        t(
-          'auth.forgotPasswordRateLimited',
-          'Please wait {{time}} before requesting another password reset',
-          { time: formatTime(timer.timeLeft) }
-        )
-      )
-      return
-    }
-
-    setIsLoading(true)
-
-    try {
-      // Call the backend forgot password endpoint directly
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/api/v1/auth/forgot-password`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          credentials: 'include',
-          body: JSON.stringify({ email: data.email }),
-        }
-      )
-
-      const result = await response.json()
-
-      if (response.ok) {
-        // Success - email sent
-        toast.success(
-          result.message ||
-            t(
-              'auth.forgotPasswordEmailSent',
-              'Password reset link sent to your email address.'
-            )
-        )
-        setCanSubmit(false)
-        timer.reset()
-        timer.start()
-        form.reset()
-        turnstile.reset()
-
-        // Redirect to check-email page with better UI
-        navigate({
-          to: '/check-email',
-          search: { email: data.email, type: 'password-reset' },
-        })
-      } else {
-        // Handle error response
-        toast.error(
-          result.detail?.message ||
-            result.message ||
-            t('common.error', 'An error occurred')
-        )
-      }
-    } catch (error) {
-      // biome-ignore lint/suspicious/noConsole: Error logging for debugging
-      console.error('Forgot password error:', error)
-      toast.error(t('common.error', 'An error occurred'))
-    } finally {
-      setIsLoading(false)
-    }
+  if (submittedEmail) {
+    return (
+      <div role='status' className='space-y-4 text-center'>
+        <AuthStatusBadge tone='success'>
+          <MailCheck className='size-6' aria-hidden='true' />
+        </AuthStatusBadge>
+        <div className='space-y-1.5'>
+          <p className='font-medium text-foreground text-sm'>
+            {t('auth.checkYourEmail', 'Check your email')}
+          </p>
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'auth.forgotPasswordConfirmation',
+              'If an account exists for {{email}}, we sent a password reset link.',
+              { email: submittedEmail }
+            )}
+          </p>
+        </div>
+        <div className='flex flex-col gap-2 pt-2'>
+          <Button asChild>
+            <Link to='/sign-in'>
+              {t('auth.backToSignIn', 'Back to sign in')}
+            </Link>
+          </Button>
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            onClick={() => setSubmittedEmail(null)}
+          >
+            {t('auth.tryAnotherEmail', 'Try another email')}
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-2', className)}
+        noValidate
+        onSubmit={form.handleSubmit((data) =>
+          forgotMutation.mutate(data.email)
+        )}
+        className={cn('grid gap-3.5', className)}
         {...props}
       >
         <FormField
@@ -144,6 +122,9 @@ export function ForgotPasswordForm({
               <FormLabel>{t('auth.email', 'Email')}</FormLabel>
               <FormControl>
                 <Input
+                  type='email'
+                  inputMode='email'
+                  autoComplete='email'
                   placeholder={t(
                     'auth.forgotPasswordEmailPlaceholder',
                     'Enter your email address'
@@ -156,32 +137,18 @@ export function ForgotPasswordForm({
           )}
         />
 
-        <TurnstileWidget
-          ref={turnstile.ref}
-          onSuccess={turnstile.onSuccess}
-          onExpire={turnstile.onExpire}
-          onError={turnstile.onError}
-          className='mt-2'
-        />
-
-        {!canSubmit && (
-          <div className='text-center text-muted-foreground text-sm'>
-            <p>
-              {t('auth.forgotPasswordNextRequest', 'Next request available in')}
-              :{' '}
-              <span className='font-mono font-semibold text-primary'>
-                {formatTime(timer.timeLeft)}
-              </span>
-            </p>
-          </div>
-        )}
+        {turnstile.widget}
 
         <Button
-          className='mt-2'
-          disabled={isLoading || !canSubmit || !turnstile.isVerified}
+          className='mt-1'
+          disabled={forgotMutation.isPending || !turnstile.ready}
         >
           {t('auth.forgotPasswordContinue', 'Continue')}
-          {isLoading ? <Loader2 className='animate-spin' /> : <ArrowRight />}
+          {forgotMutation.isPending ? (
+            <Loader2 className='animate-spin' />
+          ) : (
+            <ArrowRight />
+          )}
         </Button>
       </form>
     </Form>

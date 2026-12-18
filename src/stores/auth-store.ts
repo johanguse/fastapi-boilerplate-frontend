@@ -14,8 +14,17 @@ interface AuthState {
   setInitialized: (initialized: boolean) => void
 
   // Auth methods
-  login: (email: string, password: string) => Promise<User>
-  register: (email: string, password: string, name: string) => Promise<User>
+  login: (
+    email: string,
+    password: string,
+    turnstileToken?: string
+  ) => Promise<User>
+  register: (
+    email: string,
+    password: string,
+    name: string,
+    turnstileToken?: string
+  ) => Promise<User>
   logout: () => Promise<void>
   checkSession: () => Promise<void>
   reset: () => void
@@ -59,9 +68,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       const baseCode = (err?.code || '').toLowerCase()
       const baseMsg = err?.message?.trim()
       type DetailShape =
-        | { error?: string; message?: string }
-        | string
-        | undefined
+        { error?: string; message?: string } | string | undefined
       let detail: DetailShape = err?.detail as DetailShape
 
       // If detail is a string that looks like an object but uses single quotes, normalize and parse
@@ -119,17 +126,21 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     }
   }) as unknown as never,
 
-  login: async (email: string, password: string) => {
+  login: async (email: string, password: string, turnstileToken?: string) => {
     set({ isLoading: true })
 
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+      if (turnstileToken) {
+        headers['x-captcha-response'] = turnstileToken
+      }
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/v1/auth/sign-in/email`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers,
           credentials: 'include',
           body: JSON.stringify({ email, password }),
         }
@@ -169,17 +180,26 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     }
   },
 
-  register: async (email: string, password: string, name: string) => {
+  register: async (
+    email: string,
+    password: string,
+    name: string,
+    turnstileToken?: string
+  ) => {
     set({ isLoading: true })
 
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      }
+      if (turnstileToken) {
+        headers['x-captcha-response'] = turnstileToken
+      }
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/v1/auth/sign-up/email`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers,
           credentials: 'include',
           body: JSON.stringify({ email, password, name }),
         }

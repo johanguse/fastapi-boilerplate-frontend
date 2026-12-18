@@ -1,25 +1,31 @@
 import { useMutation } from '@tanstack/react-query'
-import { AlertCircle, Mail, RefreshCw } from 'lucide-react'
+import { AlertCircle, Mail, RefreshCw, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { formatTime, useTimer } from '@/hooks/use-timer'
+import { authApi } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useAuth } from '@/stores/auth-store'
 
 interface EmailVerificationBannerProps {
-  className?: string
+  readonly email?: string
+  readonly className?: string
 }
 
 export function EmailVerificationBanner({
+  email,
   className,
 }: EmailVerificationBannerProps) {
   const { t } = useTranslation()
   const { user } = useAuth()
   const [canResend, setCanResend] = useState(true)
+  const [dismissed, setDismissed] = useState(false)
 
-  // Rate limiting timer (60 seconds)
+  const targetEmail = email || user?.email
+
   const timer = useTimer(60, {
     onComplete: () => {
       setCanResend(true)
@@ -28,28 +34,10 @@ export function EmailVerificationBanner({
 
   const resendMutation = useMutation({
     mutationFn: async () => {
-      if (!user?.email) {
+      if (!targetEmail) {
         throw new Error('No email address found')
       }
-
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/api/v1/auth/resend-verification`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          credentials: 'include',
-          body: JSON.stringify({ email: user.email }),
-        }
-      )
-
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.message || 'Failed to resend verification email')
-      }
-
-      return response.json()
+      return authApi.requestVerifyToken(targetEmail)
     },
     onSuccess: () => {
       toast.success(
@@ -84,61 +72,72 @@ export function EmailVerificationBanner({
       )
       return
     }
-
     resendMutation.mutate()
   }
 
-  // Don't show if user is verified
-  if (!user || user.is_verified) {
+  const isVerified = user?.is_verified || user?.emailVerified
+  if (!user || isVerified || dismissed) {
     return null
   }
 
   return (
     <Alert
       variant='default'
-      className={`relative border-yellow-200 bg-yellow-50 dark:border-yellow-900 dark:bg-yellow-950 ${className || ''}`}
+      className={cn(
+        'relative border-warning/40 bg-warning/10 pr-10 text-foreground',
+        className
+      )}
     >
-      <AlertCircle className='h-4 w-4 text-yellow-600 dark:text-yellow-500' />
-      <AlertTitle className='text-yellow-900 dark:text-yellow-100'>
+      <AlertCircle className='h-4 w-4 text-warning' />
+      <AlertTitle>
         {t('auth.emailVerification.bannerTitle', 'Email Verification Required')}
       </AlertTitle>
-      <AlertDescription className='flex flex-col gap-3 text-yellow-800 dark:text-yellow-200'>
+      <AlertDescription className='flex flex-col gap-3 text-muted-foreground sm:flex-row sm:items-center sm:justify-between'>
         <p>
           {t(
             'auth.emailVerification.bannerDescription',
             'Please verify your email address to unlock all features. Check your inbox for the verification link.'
           )}
         </p>
-        <div className='flex flex-wrap items-center gap-2'>
+        <div className='flex shrink-0 flex-wrap items-center gap-2'>
           <Button
             size='sm'
             variant='outline'
             onClick={handleResend}
             disabled={resendMutation.isPending || !canResend}
-            className='border-yellow-300 bg-yellow-100 hover:bg-yellow-200 dark:border-yellow-800 dark:bg-yellow-900 dark:hover:bg-yellow-800'
           >
             {resendMutation.isPending ? (
               <>
-                <RefreshCw className='mr-2 h-3 w-3 animate-spin' />
+                <RefreshCw className='mr-2 h-3.5 w-3.5 animate-spin' />
                 {t('auth.emailVerification.sending', 'Sending...')}
               </>
             ) : (
               <>
-                <Mail className='mr-2 h-3 w-3' />
+                <Mail className='mr-2 h-3.5 w-3.5' />
                 {t('auth.emailVerification.resendButton', 'Resend Email')}
               </>
             )}
           </Button>
           {!canResend && (
-            <span className='text-xs text-yellow-700 dark:text-yellow-300'>
+            <span className='text-muted-foreground text-xs'>
               {t('auth.emailVerification.nextRequest', 'Next request in')}:{' '}
-              <span className='font-mono font-semibold'>
+              <span className='font-mono font-semibold tabular-nums'>
                 {formatTime(timer.timeLeft)}
               </span>
             </span>
           )}
         </div>
       </AlertDescription>
+      <Button
+        type='button'
+        variant='ghost'
+        size='icon'
+        onClick={() => setDismissed(true)}
+        className='absolute top-2.5 right-2.5 size-7 text-muted-foreground hover:text-foreground'
+      >
+        <X className='size-4' />
+        <span className='sr-only'>{t('common.dismiss', 'Dismiss')}</span>
+      </Button>
     </Alert>
   )
 }

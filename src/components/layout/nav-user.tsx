@@ -1,16 +1,20 @@
 import { Link } from '@tanstack/react-router'
 import {
   Bell,
+  Check,
   ChevronsUpDown,
   CreditCard,
   Languages,
   LogOut,
+  Monitor,
+  Moon,
+  Shield,
   Sparkles,
+  Sun,
   UserCog,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SignOutDialog } from '@/components/sign-out-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +33,8 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { UserAvatar } from '@/components/user-avatar'
+import { useTheme } from '@/context/theme-provider'
 import useDialogState from '@/hooks/use-dialog-state'
 import { useAuth } from '@/stores/auth-store'
 
@@ -49,17 +55,11 @@ export function NavUser() {
   const [open, setOpen] = useDialogState()
   const { t, i18n } = useTranslation()
   const { user } = useAuth()
+  const { theme, setTheme } = useTheme()
 
-  // Use current user data
-  const currentUser = user
-  const userName = currentUser?.name || 'User'
-  const userEmail = currentUser?.email || 'user@example.com'
-  const userInitials = userName
-    .split(' ')
-    .map((name: string) => name[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2)
+  const userName = user?.name || 'User'
+  const userEmail = user?.email || 'user@example.com'
+  const userImage = user?.image ?? null
 
   const currentLanguage =
     languages.find((lang) => lang.code === i18n.language) || languages[0]
@@ -78,15 +78,16 @@ export function NavUser() {
                 size='lg'
                 className='data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground'
               >
-                <Avatar className='h-8 w-8 rounded-lg'>
-                  <AvatarImage src='/avatars/shadcn.jpg' alt={userName} />
-                  <AvatarFallback className='rounded-lg'>
-                    {userInitials}
-                  </AvatarFallback>
-                </Avatar>
+                <UserAvatar
+                  name={userName}
+                  email={userEmail}
+                  image={userImage}
+                />
                 <div className='grid flex-1 text-start text-sm leading-tight'>
                   <span className='truncate font-semibold'>{userName}</span>
-                  <span className='truncate text-xs'>{userEmail}</span>
+                  <span className='truncate text-muted-foreground text-xs'>
+                    {userEmail}
+                  </span>
                 </div>
                 <ChevronsUpDown className='ms-auto size-4' />
               </SidebarMenuButton>
@@ -99,23 +100,26 @@ export function NavUser() {
             >
               <DropdownMenuLabel className='p-0 font-normal'>
                 <div className='flex items-center gap-2 px-1 py-1.5 text-start text-sm'>
-                  <Avatar className='h-8 w-8 rounded-lg'>
-                    <AvatarImage src='/avatars/shadcn.jpg' alt={userName} />
-                    <AvatarFallback className='rounded-lg'>
-                      {userInitials}
-                    </AvatarFallback>
-                  </Avatar>
+                  <UserAvatar
+                    name={userName}
+                    email={userEmail}
+                    image={userImage}
+                  />
                   <div className='grid flex-1 text-start text-sm leading-tight'>
                     <span className='truncate font-semibold'>{userName}</span>
-                    <span className='truncate text-xs'>{userEmail}</span>
+                    <span className='truncate text-muted-foreground text-xs'>
+                      {userEmail}
+                    </span>
                   </div>
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuItem>
-                  <Sparkles />
-                  {t('navigation.upgradeToPro', 'Upgrade to Pro')}
+                <DropdownMenuItem asChild>
+                  <Link to='/pricing'>
+                    <Sparkles />
+                    {t('navigation.upgradeToPro', 'Upgrade to Pro')}
+                  </Link>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
@@ -138,10 +142,46 @@ export function NavUser() {
                         <span>{language.flag}</span>
                         <span>{language.name}</span>
                         {i18n.language === language.code && (
-                          <span className='ml-auto'>✓</span>
+                          <Check className='ml-auto size-3.5' />
                         )}
                       </DropdownMenuItem>
                     ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    {theme === 'dark' ? (
+                      <Moon />
+                    ) : theme === 'light' ? (
+                      <Sun />
+                    ) : (
+                      <Monitor />
+                    )}
+                    <span>{t('settings.nav.appearance', 'Appearance')}</span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuItem onClick={() => setTheme('light')}>
+                      <Sun className='size-4' />
+                      <span>{t('theme.light', 'Light')}</span>
+                      {theme === 'light' && (
+                        <Check className='ml-auto size-3.5' />
+                      )}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setTheme('dark')}>
+                      <Moon className='size-4' />
+                      <span>{t('theme.dark', 'Dark')}</span>
+                      {theme === 'dark' && (
+                        <Check className='ml-auto size-3.5' />
+                      )}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setTheme('system')}>
+                      <Monitor className='size-4' />
+                      <span>{t('theme.system', 'System')}</span>
+                      {theme === 'system' && (
+                        <Check className='ml-auto size-3.5' />
+                      )}
+                    </DropdownMenuItem>
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               </DropdownMenuGroup>
@@ -154,7 +194,13 @@ export function NavUser() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to='/settings'>
+                  <Link to='/settings/security'>
+                    <Shield />
+                    {t('settings.nav.security', 'Security')}
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to='/settings/billing'>
                     <CreditCard />
                     {t('navigation.billing', 'Billing')}
                   </Link>

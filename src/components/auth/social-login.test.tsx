@@ -1,15 +1,22 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SocialLogin } from './social-login'
 
-// Mock the auth module
+const mockGetOAuthProviders = vi.fn()
+
+vi.mock('@/lib/api', () => ({
+  authApi: {
+    getOAuthProviders: () => mockGetOAuthProviders(),
+  },
+}))
+
 vi.mock('@/lib/auth', () => ({
   signIn: {
     social: vi.fn(),
   },
 }))
 
-// Mock sonner
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -17,37 +24,61 @@ vi.mock('sonner', () => ({
   },
 }))
 
-// Mock i18n
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, defaultValue?: string) => defaultValue ?? key,
   }),
 }))
 
+function renderWithQuery(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+}
+
 describe('SocialLogin', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockGetOAuthProviders.mockResolvedValue([
+      { id: 'google', name: 'Google', enabled: true },
+      { id: 'github', name: 'GitHub', enabled: true },
+      { id: 'microsoft', name: 'Microsoft', enabled: false },
+      { id: 'apple', name: 'Apple', enabled: false },
+    ])
   })
 
-  it('renders social login component with all enabled providers', () => {
-    render(<SocialLogin />)
+  it('renders only server-enabled providers with type="button"', async () => {
+    renderWithQuery(<SocialLogin />)
 
-    // Check that provider buttons are rendered - using role instead of text
-    expect(screen.getAllByRole('button')).toHaveLength(4) // Google, GitHub, Microsoft, Apple
+    await waitFor(() => {
+      const buttons = screen.getAllByRole('button')
+      expect(buttons).toHaveLength(2)
+      for (const btn of buttons) {
+        expect(btn).toHaveAttribute('type', 'button')
+      }
+    })
   })
 
-  it('renders divider text', () => {
-    render(<SocialLogin />)
-    expect(screen.getByText(/or continue with/i)).toBeInTheDocument()
+  it('renders nothing when no providers are enabled', async () => {
+    mockGetOAuthProviders.mockResolvedValue([
+      { id: 'google', name: 'Google', enabled: false },
+    ])
+    const { container } = renderWithQuery(<SocialLogin />)
+
+    await waitFor(() => {
+      expect(container.firstChild).toBeNull()
+    })
   })
 
-  it('applies custom className', () => {
-    const { container } = render(<SocialLogin className='custom-class' />)
-    expect(container.firstChild).toHaveClass('custom-class')
-  })
+  it('renders divider text and applies custom className', async () => {
+    renderWithQuery(<SocialLogin className='custom-class' />)
 
-  it('renders with custom redirect URL', () => {
-    render(<SocialLogin redirectTo='/custom-path' />)
-    expect(screen.getByTestId('social-login-container')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('social-login-container')).toHaveClass(
+        'custom-class'
+      )
+      expect(screen.getByText(/or continue with/i)).toBeInTheDocument()
+    })
   })
 })

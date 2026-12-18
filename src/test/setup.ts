@@ -9,9 +9,34 @@ afterEach(() => {
 
 // Setup global mocks before all tests
 beforeAll(() => {
+  // Node 25+ exposes a stub global localStorage without methods when --localstorage-file
+  // is not passed; ensure a working in-memory Storage implementation in tests.
+  if (typeof globalThis.localStorage?.clear !== 'function') {
+    const store = new Map<string, string>()
+    const memoryStorage: Storage = {
+      get length() {
+        return store.size
+      },
+      clear: () => store.clear(),
+      getItem: (key: string) => store.get(key) ?? null,
+      key: (index: number) => Array.from(store.keys())[index] ?? null,
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      setItem: (key: string, value: string) => {
+        store.set(key, String(value))
+      },
+    }
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: memoryStorage,
+      writable: true,
+      configurable: true,
+    })
+  }
+
   // Mock window.URL.createObjectURL and revokeObjectURL
-  global.URL.createObjectURL = vi.fn(() => 'blob:mock-url')
-  global.URL.revokeObjectURL = vi.fn()
+  globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock-url')
+  globalThis.URL.revokeObjectURL = vi.fn()
 
   // Mock FileReader
   class MockFileReader {
@@ -58,7 +83,7 @@ beforeAll(() => {
     }
   }
 
-  global.FileReader = MockFileReader as unknown as typeof FileReader
+  globalThis.FileReader = MockFileReader as unknown as typeof FileReader
 })
 
 // Mock i18n globally
